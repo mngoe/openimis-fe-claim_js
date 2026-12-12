@@ -257,7 +257,7 @@ export function formatAttachments(mm, attachments) {
 
 export function formatClaimGQL(modulesManager, claim) {
   // `code` is a required GQL input, so a placeholder is sent when the backend generates the code.
-  const isAutogenerateEnabled = shouldAutoGenerateClaimCode(claim);
+  const isAutogenerateEnabled = shouldAutoGenerateClaimCode(modulesManager, claim);
   return `
     ${claim.uuid !== undefined && claim.uuid !== null ? `uuid: "${claim.uuid}"` : ""}
     code: "${isAutogenerateEnabled ? "AUTO" : formatGQLString(claim.code)}"

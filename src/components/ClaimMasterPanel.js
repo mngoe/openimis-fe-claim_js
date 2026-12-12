@@ -124,7 +124,7 @@ class ClaimMasterPanel extends FormPanel {
 
   validateClaimCode = (v) => {
     const { edited, isRestored } = this.props;
-    if (shouldAutoGenerateClaimCode(edited)) {
+    if (shouldAutoGenerateClaimCode(this.props.modulesManager, edited)) {
       // The backend allocates the code on save; drop any manual code typed before switching to a non-CS program.
       if (edited.code) this.updateAttribute("code", "");
       this.setState({ claimCode: null, claimCodeError: null, claimSuffix: "", claimPrefix: "", policyNumber: null });
@@ -190,7 +190,7 @@ class ClaimMasterPanel extends FormPanel {
   }
 
   shouldValidate = (inputValue) => {
-    if (shouldAutoGenerateClaimCode(this.props.edited)) return false;
+    if (shouldAutoGenerateClaimCode(this.props.modulesManager, this.props.edited)) return false;
 
     const { savedClaimCode } = this.props;
     const shouldValidate = inputValue !== savedClaimCode;
@@ -278,7 +278,7 @@ class ClaimMasterPanel extends FormPanel {
     let roAudit = !!edited.audited || mission_status === CLAIM_MISSION_STATUS_CLOSED;
 
     var chequeNumber = policyNumber;
-    const autoGenerateClaimCode = shouldAutoGenerateClaimCode(edited);
+    const autoGenerateClaimCode = shouldAutoGenerateClaimCode(this.props.modulesManager, edited);
     var prefix = !!claimPrefix ? claimPrefix : "";
     var suffix = !!claimSuffix ? claimSuffix : "";
     var CLAIMPROGRAM = !!edited && edited.program != undefined ? edited.program?.nameProgram : "";

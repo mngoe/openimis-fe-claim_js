@@ -1,19 +1,29 @@
+import { DEFAULT } from "../constants";
+
 // Claim numbering (D34): the backend allocates codes as `<HF code>.<program code>.<6-digit sequence>`
-// for every new claim outside the Chèque Santé (CS) program. CS claims keep their manually entered code.
+// for new claims outside the manually numbered programs (Chèque Santé by default).
+// Frontend settings (they must match the backend `claim_code_numbering` settings):
+// - claimForm.autoGenerateClaimCode: enables the automatic numbering in the claim form
+// - claimForm.manualClaimCodeProgramCodes: codes of the programs whose claim code stays manual
 
-export const isChequeSanteProgram = (program) => {
-  if ((program?.code || "").trim().toUpperCase() === "CS") return true;
-  const normalizedName = (program?.nameProgram || "")
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .trim()
-    .toLowerCase();
-  return normalizedName === "cheque sante";
-};
+export const getManualClaimCodeProgramCodes = (modulesManager) =>
+  (
+    modulesManager?.getConf(
+      "fe-claim",
+      "claimForm.manualClaimCodeProgramCodes",
+      DEFAULT.MANUAL_CLAIM_CODE_PROGRAM_CODES,
+    ) ?? []
+  ).map((code) => `${code}`.trim().toUpperCase());
 
-// The program is required on a claim (see ClaimForm.canSave and the backend `program` input) and its code is
-// part of the generated number, so until a program is picked the form stays in manual-code mode.
-// Restored claims keep their manual code (unchanged from the previous `autoGenerateClaimCode` behaviour),
-// and existing claims (with a uuid) never get a new code.
-export const shouldAutoGenerateClaimCode = (claim) =>
-  !!claim?.program && !claim?.uuid && !claim?.restore?.uuid && !isChequeSanteProgram(claim.program);
+export const isManualClaimCodeProgram = (modulesManager, program) =>
+  !!program && getManualClaimCodeProgramCodes(modulesManager).includes((program.code || "").trim().toUpperCase());
+
+// The program is required on a claim and its code is part of the generated number, so until a program
+// is picked the form stays in manual-code mode. Restored claims keep their manual code, and existing
+// claims (with a uuid) never get a new code.
+export const shouldAutoGenerateClaimCode = (modulesManager, claim) =>
+  !!modulesManager?.getConf("fe-claim", "claimForm.autoGenerateClaimCode", DEFAULT.AUTOGENERATE_CLAIM_CODE) &&
+  !!claim?.program &&
+  !claim?.uuid &&
+  !claim?.restore?.uuid &&
+  !isManualClaimCodeProgram(modulesManager, claim.program);
