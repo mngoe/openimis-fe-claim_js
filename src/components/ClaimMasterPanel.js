@@ -122,6 +122,19 @@ class ClaimMasterPanel extends FormPanel {
     this.updateAttribute(name, value)
   }
 
+  preventDoubleQuoteKeyDown = (e) => {
+    if (e.key === '"') {
+      e.preventDefault();
+    }
+  }
+
+  preventDoubleQuotePaste = (e) => {
+    const pastedText = e.clipboardData?.getData("text") ?? "";
+    if (pastedText.includes('"')) {
+      e.preventDefault();
+    }
+  }
+
   validateClaimCode = (v) => {
     const { edited, isRestored } = this.props;
     if (shouldAutoGenerateClaimCode(this.props.modulesManager, edited)) {
@@ -562,6 +575,8 @@ class ClaimMasterPanel extends FormPanel {
                 readOnly={autoGenerateClaimCode || (!!edited && edited[`uuid`] ? true : false)}
                 inputProps={{
                   "maxLength": this.codeMaxLength,
+                  onKeyDown: this.preventDoubleQuoteKeyDown,
+                  onPaste: this.preventDoubleQuotePaste,
                 }}
               />
             </Grid>
@@ -879,6 +894,74 @@ class ClaimMasterPanel extends FormPanel {
           isRestored={isRestored}
           contributionKey={CLAIM_MASTER_PANEL_CONTRIBUTION_KEY}
         />
+        {forAudit && (
+          <Fragment>
+            <ControlledField
+              module="claim"
+              id="Claim.auditStatus"
+              field={
+                <Grid item xs={2} className={classes.item}>
+                  <PublishedComponent
+                    pubRef="claim.AuditStatusPicker"
+                    withLabel
+                    label="auditStatus"
+                    value={edited.auditStatus}
+                    onChange={(v) => this.updateAttribute("auditStatus", v)}
+                    readOnly={roAudit || !forAudit}
+                    required={true}
+                    claimStatus={edited.status}
+                  />
+                </Grid>
+              }
+            />
+            <Fragment>
+            {edited.auditStatus === AUDIT_STATUS_REJECTED && (
+              <ControlledField
+                module="claim"
+                id="Claim.rejectionMotive"
+                field={
+                  <Grid item xs={4} className={classes.item}>
+                    <SelectInput
+                      module="claim"
+                      label="auditRejectionMotif"
+                      value={edited.rejectionMotive}
+                      options={AUDIT_REJECTION_MOTIF.map((v) => ({
+                        value: v,
+                        label: formatMessage(intl, "claim", `auditRejectionMotif.${v}`),
+                      }))}
+                      onChange={(v) => this.updateAttribute("rejectionMotive", v)}
+                      readOnly={roAudit || !forAudit}
+                      required={true}
+                    />
+                  </Grid>
+                }
+              />
+            )}
+            {showAuditExplanationField && (
+              <ControlledField
+                module="claim"
+                id="Claim.auditExplanation"
+                field={
+                  <Grid item xs={4} className={classes.item}>
+                    <TextInput
+                      module="claim"
+                      label={formatMessage(intl, "claim", "explanation")}
+                      value={edited.auditExplanation}
+                      onChange={(v) => {
+                        this.updateAttributes({
+                          auditExplanation: v,
+                        });
+                      }}
+                      readOnly={roAudit || !forAudit}
+                      required={true}
+                    />
+                  </Grid>
+                }
+              />
+            )}
+            </Fragment>
+          </Fragment>
+        )}
       </Grid>
     );
   }
