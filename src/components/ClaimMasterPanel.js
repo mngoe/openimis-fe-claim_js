@@ -31,9 +31,9 @@ import FeedbackStatusPicker from "../pickers/FeedbackStatusPicker";
 import ReviewStatusPicker from "../pickers/ReviewStatusPicker";
 import _debounce from "lodash/debounce";
 import TdrNumberPicker from "../pickers/tdrNumberPicker";
+import { shouldAutoGenerateClaimCode } from "../helpers/claimCode";
 import { 
   CLAIM_DETAIL_REJECTED_STATUS, 
-  DEFAULT, 
   DEFAULT_ADDITIONAL_DIAGNOSIS_NUMBER, 
   IN_PATIENT_STRING, 
   AUDIT_REJECTION_MOTIF, 
@@ -67,11 +67,6 @@ class ClaimMasterPanel extends FormPanel {
     this.codeMaxLength = props.modulesManager.getConf("fe-claim", "claimForm.codeMaxLength", 6);
     this.guaranteeIdMaxLength = props.modulesManager.getConf("fe-claim", "claimForm.guaranteeIdMaxLength", 50);
     this.showAdjustmentAtEnter = props.modulesManager.getConf("fe-claim", "claimForm.showAdjustmentAtEnter", false);
-    this.autoGenerateClaimCode = props.modulesManager.getConf(
-      "fe-claim",
-      "claimForm.autoGenerateClaimCode",
-      DEFAULT.AUTOGENERATE_CLAIM_CODE,
-    );
     this.insureePicker = props.modulesManager.getConf(
       "fe-claim",
       "claimForm.insureePicker",
@@ -127,8 +122,27 @@ class ClaimMasterPanel extends FormPanel {
     this.updateAttribute(name, value)
   }
 
+  preventDoubleQuoteKeyDown = (e) => {
+    if (e.key === '"') {
+      e.preventDefault();
+    }
+  }
+
+  preventDoubleQuotePaste = (e) => {
+    const pastedText = e.clipboardData?.getData("text") ?? "";
+    if (pastedText.includes('"')) {
+      e.preventDefault();
+    }
+  }
+
   validateClaimCode = (v) => {
     const { edited, isRestored } = this.props;
+    if (shouldAutoGenerateClaimCode(this.props.modulesManager, edited)) {
+      // The backend allocates the code on save; drop any manual code typed before switching to a non-CS program.
+      if (edited.code) this.updateAttribute("code", "");
+      this.setState({ claimCode: null, claimCodeError: null, claimSuffix: "", claimPrefix: "", policyNumber: null });
+      return;
+    }
     let insureePolicies = edited?.insuree?.insureePolicies?.edges.map((edge) => edge.node) ?? [];
     var prefix;
     var suffix = v;
@@ -189,7 +203,7 @@ class ClaimMasterPanel extends FormPanel {
   }
 
   shouldValidate = (inputValue) => {
-    if (this.autoGenerateClaimCode) return false;
+    if (shouldAutoGenerateClaimCode(this.props.modulesManager, this.props.edited)) return false;
 
     const { savedClaimCode } = this.props;
     const shouldValidate = inputValue !== savedClaimCode;
@@ -277,6 +291,7 @@ class ClaimMasterPanel extends FormPanel {
     let roAudit = !!edited.audited || mission_status === CLAIM_MISSION_STATUS_CLOSED;
 
     var chequeNumber = policyNumber;
+    const autoGenerateClaimCode = shouldAutoGenerateClaimCode(this.props.modulesManager, edited);
     var prefix = !!claimPrefix ? claimPrefix : "";
     var suffix = !!claimSuffix ? claimSuffix : "";
     var CLAIMPROGRAM = !!edited && edited.program != undefined ? edited.program?.nameProgram : "";
@@ -305,10 +320,12 @@ class ClaimMasterPanel extends FormPanel {
         suffix = !!claimCode ? claimCode.replace(prefix, '') : edited.code.replace(prefix, '');
       }
     } else {
-      var programCode = !!edited && edited.program != undefined ? edited.program?.code.substring(0, 3) : "";
+      var programCode = !!edited && edited.program != undefined ? edited.program?.code || "" : "";
       var dateTo = !!edited && edited.dateTo != undefined ? edited.dateTo.substring(0, 4) : "";
       var codeFosa = !!edited && edited.healthFacility != undefined ? edited.healthFacility?.code : "";
-      prefix = `${codeFosa}.${dateTo}.${programCode}.`;
+      prefix = autoGenerateClaimCode
+        ? `${codeFosa}.${programCode}.`
+        : `${codeFosa}.${dateTo}.${programCode.substring(0, 3)}.`;
       if (edited.code && prefix != undefined && prefix != "") {
         suffix = edited.code.replace(prefix, '');
       }
@@ -550,14 +567,16 @@ class ClaimMasterPanel extends FormPanel {
               <TextInput
                 module="claim"
                 label="code"
-                required
-                value={!edited.uuid ? claimSuffix : suffix}
-                error={claimCodeError}
+                required={!autoGenerateClaimCode}
+                value={autoGenerateClaimCode ? "Auto" : !edited.uuid ? claimSuffix : suffix}
+                error={autoGenerateClaimCode ? null : claimCodeError}
                 reset={reset}
-                onChange={this.debounceUpdateCode}
-                readOnly={!!edited && edited[`uuid`] ? true : false}
+                onChange={autoGenerateClaimCode ? undefined : this.debounceUpdateCode}
+                readOnly={autoGenerateClaimCode || (!!edited && edited[`uuid`] ? true : false)}
                 inputProps={{
                   "maxLength": this.codeMaxLength,
+                  onKeyDown: this.preventDoubleQuoteKeyDown,
+                  onPaste: this.preventDoubleQuotePaste,
                 }}
               />
             </Grid>
@@ -875,6 +894,74 @@ class ClaimMasterPanel extends FormPanel {
           isRestored={isRestored}
           contributionKey={CLAIM_MASTER_PANEL_CONTRIBUTION_KEY}
         />
+        {forAudit && (
+          <Fragment>
+            <ControlledField
+              module="claim"
+              id="Claim.auditStatus"
+              field={
+                <Grid item xs={2} className={classes.item}>
+                  <PublishedComponent
+                    pubRef="claim.AuditStatusPicker"
+                    withLabel
+                    label="auditStatus"
+                    value={edited.auditStatus}
+                    onChange={(v) => this.updateAttribute("auditStatus", v)}
+                    readOnly={roAudit || !forAudit}
+                    required={true}
+                    claimStatus={edited.status}
+                  />
+                </Grid>
+              }
+            />
+            <Fragment>
+            {edited.auditStatus === AUDIT_STATUS_REJECTED && (
+              <ControlledField
+                module="claim"
+                id="Claim.rejectionMotive"
+                field={
+                  <Grid item xs={4} className={classes.item}>
+                    <SelectInput
+                      module="claim"
+                      label="auditRejectionMotif"
+                      value={edited.rejectionMotive}
+                      options={AUDIT_REJECTION_MOTIF.map((v) => ({
+                        value: v,
+                        label: formatMessage(intl, "claim", `auditRejectionMotif.${v}`),
+                      }))}
+                      onChange={(v) => this.updateAttribute("rejectionMotive", v)}
+                      readOnly={roAudit || !forAudit}
+                      required={true}
+                    />
+                  </Grid>
+                }
+              />
+            )}
+            {showAuditExplanationField && (
+              <ControlledField
+                module="claim"
+                id="Claim.auditExplanation"
+                field={
+                  <Grid item xs={4} className={classes.item}>
+                    <TextInput
+                      module="claim"
+                      label={formatMessage(intl, "claim", "explanation")}
+                      value={edited.auditExplanation}
+                      onChange={(v) => {
+                        this.updateAttributes({
+                          auditExplanation: v,
+                        });
+                      }}
+                      readOnly={roAudit || !forAudit}
+                      required={true}
+                    />
+                  </Grid>
+                }
+              />
+            )}
+            </Fragment>
+          </Fragment>
+        )}
       </Grid>
     );
   }
